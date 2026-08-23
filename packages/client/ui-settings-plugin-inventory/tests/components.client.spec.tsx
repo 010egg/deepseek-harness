@@ -105,6 +105,13 @@ async function renderReady(snapshot: Snapshot = SNAPSHOT): Promise<ReturnType<ty
 const globalToggle = (): HTMLElement =>
   screen.getByRole('button', { name: (name: string) => name.startsWith(en.globalTitle) })
 const presetToggle = (): HTMLElement => screen.getByRole('button', { name: en.presetTitle })
+/** Toggle the global group; once it is open, open every category folder in it too, as they start closed. */
+const toggleGlobal = (): void => {
+  fireEvent.click(globalToggle())
+  for (const folder of document.querySelectorAll<HTMLElement>('[data-plugin-category] > button[aria-expanded="false"]')) {
+    fireEvent.click(folder)
+  }
+}
 
 describe('PluginInventorySettingsTab', () => {
   it.each(['global', 'preset'])('shortens package and module name fallbacks in the %s inventory', async (scope) => {
@@ -128,7 +135,7 @@ describe('PluginInventorySettingsTab', () => {
       ? { entries: rows }
       : { entries: [], agentPresets: [{ id: 'custom', isDefault: true, rows }] }
     const view = await renderReady(snapshot)
-    if (scope === 'global') fireEvent.click(globalToggle())
+    if (scope === 'global') toggleGlobal()
     for (const [index, [moduleName, title]] of names.entries()) {
       for (const fromManifest of [false, true]) {
         const entryId = `include:short-${String(index)}-${String(fromManifest)}`
@@ -158,7 +165,7 @@ describe('PluginInventorySettingsTab', () => {
     }))
     const view = render(<PluginInventorySettingsTab {...pageProps} />)
     await screen.findByRole('searchbox', { name: en.search })
-    fireEvent.click(globalToggle())
+    toggleGlobal()
     expect(screen.getByRole('button', { name: 'dsh-Navigation, include:navigation, Enabled' })).toBeTruthy()
     locale.setLocale('zh')
     view.rerender(<PluginInventorySettingsTab {...pageProps} />)
@@ -195,7 +202,7 @@ describe('PluginInventorySettingsTab', () => {
     await screen.findByRole('searchbox', { name: en.search })
     expect(screen.getByText(en.presetSubtitle).textContent).toBe(en.presetSubtitle)
     expect(screen.getByText(en.globalSubtitle).textContent).toBe(en.globalSubtitle)
-    fireEvent.click(globalToggle())
+    toggleGlobal()
     const global = screen.getByRole('button', { name: 'Navigation, include:global-navigation, Enabled' })
     const preset = screen.getByRole('button', { name: 'Session runner, include:preset-runner, Enabled' })
     expect(document.getElementById(global.getAttribute('aria-describedby')!)?.textContent).toBe('Global navigation controls')
@@ -259,7 +266,7 @@ describe('PluginInventorySettingsTab', () => {
     const { locale, pageProps } = localizedProps(list)
     const view = render(<PluginInventorySettingsTab {...pageProps} />)
     await screen.findByRole('searchbox', { name: en.search })
-    if (scope === 'global') fireEvent.click(globalToggle())
+    if (scope === 'global') toggleGlobal()
     expect(screen.getByRole('button', { name: 'sidebar/navigation, include:navigation, Enabled' })).toBeTruthy()
     expect(screen.getByText('Navigation description.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'English title, include:commands, Enabled' })).toBeTruthy()
@@ -303,7 +310,7 @@ describe('PluginInventorySettingsTab', () => {
         meta: { error },
       }],
     })
-    fireEvent.click(globalToggle())
+    toggleGlobal()
     expect(screen.getByText(en.metadataError.replace('{error}', error))).toBeTruthy()
     const card = screen.getByRole('button', { name: 'legacy, Disabled' })
     expect(card).toHaveProperty('disabled', false)
@@ -381,7 +388,7 @@ describe('PluginInventorySettingsTab', () => {
       }],
     } as unknown as Snapshot)
 
-    fireEvent.click(globalToggle())
+    toggleGlobal()
     expect(screen.getAllByRole('listitem')).toHaveLength(6)
     expect(screen.queryByText(en.enabledTag)).toBeNull()
     expect(screen.getByRole('img', { name: en.loadingPhase })).toBeTruthy()
@@ -431,7 +438,7 @@ describe('PluginInventorySettingsTab', () => {
         { entryId: 'typert' as PluginEntryId, moduleName: '@fixture/typert-registry', enabled: true, fiberPhase: null },
       ],
     })
-    fireEvent.click(globalToggle())
+    toggleGlobal()
 
     // An id equal to the title leaves both the card and its accessible name.
     expect(screen.getByRole('button', { name: 'timer, Enabled' }).querySelector('code')).toBeNull()
@@ -446,7 +453,7 @@ describe('PluginInventorySettingsTab', () => {
     const view = await renderReady()
 
     expect(screen.queryByText(en.presetEnabledTag)).toBeNull()
-    fireEvent.click(globalToggle())
+    toggleGlobal()
     expect(globalToggle().getAttribute('aria-expanded')).toBe('true')
     const failed = view.container.querySelector('[data-plugin-scope="global"] [data-failed="true"]')
     expect(failed?.getAttribute('data-plugin-entry')).toBe('telemetry')
@@ -473,7 +480,7 @@ describe('PluginInventorySettingsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'dormant, Disabled' }))
     expect(screen.queryByText(en.presetProvidedDetail)).toBeNull()
 
-    fireEvent.click(globalToggle())
+    toggleGlobal()
     expect(globalToggle().getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText(en.presetEnabledTag)).toBeNull()
   })
@@ -539,7 +546,7 @@ describe('PluginInventorySettingsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'pwsh, Conditional' }))
     expect(screen.getByText(en.fromPreset).nextElementSibling?.textContent).toBe('Localized standard')
 
-    fireEvent.click(globalToggle())
+    toggleGlobal()
     fireEvent.click(screen.getByRole('button', { name: 'tool-bash, bash-host, Via presets' }))
     expect(screen.getByText('Localized standard · Localized ptc')).toBeTruthy()
   })
@@ -585,7 +592,7 @@ describe('PluginInventorySettingsTab', () => {
     expect(screen.queryByRole('button', { name: en.switcherLabel })).toBeNull()
     expect(globalToggle().getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryAllByRole('listitem')).toHaveLength(0)
-    fireEvent.click(globalToggle())
+    toggleGlobal()
     expect(globalToggle().getAttribute('aria-expanded')).toBe('true')
     expect(screen.getAllByRole('listitem')).toHaveLength(2)
 

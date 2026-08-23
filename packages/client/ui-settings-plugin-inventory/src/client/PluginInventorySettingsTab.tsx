@@ -5,6 +5,8 @@ import type { PluginInventorySnapshot } from '@deepseek-ai/dsh-api-remotes/clien
 import type { LocalizedText } from '@deepseek-ai/dsh-package-manifest'
 import {
   IconChevronDownOutlineRegular,
+  IconFolderCloseRegular,
+  IconFolderOpenRegular,
   IconSearchOutlineRegular,
   Menu,
   StateDot,
@@ -12,6 +14,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { StateDotState, TagTone } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { PLUGIN_CATEGORY_ORDER, pluginCategoryCopy, pluginCategoryOf, type PluginCategory } from './catalog.ts'
 import type { PluginInventoryLocaleKey } from './locales.ts'
 import css from './PluginInventorySettingsTab.module.css'
 
@@ -261,6 +264,7 @@ export function PluginInventorySettingsTab(
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [presetOpen, setPresetOpen] = useState<boolean | null>(null)
   const [globalOpen, setGlobalOpen] = useState<boolean | null>(null)
+  const [openCategories, setOpenCategories] = useState<ReadonlySet<PluginCategory>>(() => new Set())
   const [state, setState] = useState<ViewState>({ status: 'loading' })
 
   useEffect(() => {
@@ -305,6 +309,18 @@ export function PluginInventorySettingsTab(
   const filteredFailed = failedEntries.filter(entryMatch)
   const filteredRegular = regularEntries.filter(entryMatch)
   const globalCount = filteredFailed.length + filteredRegular.length
+  // Healthy global entries sit in category folders; failed ones stay ahead of every folder.
+  const categoryGroups = PLUGIN_CATEGORY_ORDER
+    .map(category => ({ category, entries: filteredRegular.filter(entry => pluginCategoryOf(entry.moduleName) === category) }))
+    .filter(group => group.entries.length > 0)
+  const toggleCategory = (category: PluginCategory): void => {
+    setOpenCategories((current) => {
+      const next = new Set(current)
+      if (next.has(category)) next.delete(category)
+      else next.add(category)
+      return next
+    })
+  }
   const selectedRows = selected === undefined ? [] : selected.rows.filter(rowMatch)
   const otherPresetMatches = searching
     ? presets.filter(preset => preset !== selected && preset.rows.some(rowMatch))
@@ -563,13 +579,46 @@ export function PluginInventorySettingsTab(
               </div>
               <p className={css.groupSub}>{t('globalSubtitle')}</p>
               {globalEffectiveOpen && globalCount > 0 ? (
-                <ul className={css.cards} id={`${sectionId}-global`}>
-                  {filteredFailed.map(entry => globalRowCard(entry))}
-                  {filteredRegular.map(entry => globalRowCard(
-                    entry,
-                    entry.enabled ? undefined : enabledIn.get(entry.moduleName),
-                  ))}
-                </ul>
+                <div className={css.folders} id={`${sectionId}-global`}>
+                  {filteredFailed.length > 0
+                    ? <ul className={css.cards}>{filteredFailed.map(entry => globalRowCard(entry))}</ul>
+                    : null}
+                  {categoryGroups.map((group) => {
+                    const [headingKey, descriptionKey] = pluginCategoryCopy(group.category)
+                    // Folders start closed; a search opens every folder with a match.
+                    const folderOpen = searching || openCategories.has(group.category)
+                    const folderBodyId = `${sectionId}-category-${group.category}`
+                    return (
+                      <div className={css.folder} key={group.category} data-plugin-category={group.category}>
+                        <button
+                          className={css.folderRow}
+                          type="button"
+                          aria-expanded={folderOpen}
+                          aria-controls={folderBodyId}
+                          onClick={() => { toggleCategory(group.category) }}
+                        >
+                          {folderOpen
+                            ? <IconFolderOpenRegular className={css.folderIcon} size={16} aria-hidden="true" />
+                            : <IconFolderCloseRegular className={css.folderIcon} size={16} aria-hidden="true" />}
+                          <span className={css.folderTitle}>{t(headingKey)}</span>
+                          <span className={css.groupCount}>{group.entries.length}</span>
+                          <IconChevronDownOutlineRegular className={css.chevron} size={12} aria-hidden="true" />
+                        </button>
+                        {folderOpen ? (
+                          <div className={css.folderBody} id={folderBodyId}>
+                            <p className={css.groupDescription}>{t(descriptionKey)}</p>
+                            <ul className={css.cards}>
+                              {group.entries.map(entry => globalRowCard(
+                                entry,
+                                entry.enabled ? undefined : enabledIn.get(entry.moduleName),
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
               ) : null}
             </section>
           ) : null}
