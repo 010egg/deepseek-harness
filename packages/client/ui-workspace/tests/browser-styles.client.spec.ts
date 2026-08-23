@@ -120,6 +120,7 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(rowDeclarations('.searchResultTitle')?.get('margin')).toBe('0 var(--dsh-sidebar-label-gap)')
     expect(rowDeclarations('.sessionRow.selected')?.get('background-color'))
       .toBe('var(--dsw-alias-interactive-bg-hover)')
+    expect(rowDeclarations('.sessionRow.selected .title')?.get('font-weight')).toBe('600')
   })
 
   it('shares action spacing and inset backgrounds without moving the title column', () => {

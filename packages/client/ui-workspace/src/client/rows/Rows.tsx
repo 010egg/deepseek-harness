@@ -720,7 +720,7 @@ export function SessionNodeItem({
       </span>
       <span
         ref={titleRef}
-        className={css.title}
+        className={clsx(css.title, node.running && css.runningTitle)}
         onMouseDown={(e) => {
           if (e.detail !== 1) return
           renameArmed.current = true

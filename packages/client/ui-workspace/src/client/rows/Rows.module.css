@@ -29,6 +29,10 @@
   background: var(--dsw-specific-sidebar-fill);
 }
 
+.sessionRow.selected .title {
+  font-weight: 600;
+}
+
 .searchResultRow {
   display: flex;
   flex-direction: column;
@@ -127,6 +131,11 @@
 
 .sessionRow .title {
   margin: 0 6px 0 var(--dsh-sidebar-label-gap);
+}
+
+.sessionRow .runningTitle {
+  color: var(--dsw-alias-state-business-primary);
+  font-weight: 600;
 }
 
 .slot {
