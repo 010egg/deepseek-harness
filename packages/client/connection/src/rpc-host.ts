@@ -270,10 +270,13 @@ export class HostConnectionService extends Service implements HostConnectionHand
         await bridge(req, res, fetchHandler, admission.peer)
       },
     }
-    return owner.effect(
-      () => owner.webServer.register(route),
-      `client-connection: ${channel} rpc channel`,
-    )
+    // `owner` reads services through Connection's own `inject`, which leaves `webServer` optional;
+    // the registering plugin declares it, so the route resolves the server without that check.
+    return owner.effect(() => {
+      const webServer = owner.get('webServer')
+      if (webServer === undefined) throw new Error(`connection: rpc channel ${JSON.stringify(channel)} needs the webServer service`)
+      return webServer.register(route)
+    }, `client-connection: ${channel} rpc channel`)
   }
 
   private registerInterceptor(

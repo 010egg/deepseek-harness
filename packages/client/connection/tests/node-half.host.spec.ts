@@ -485,6 +485,32 @@ describe('connection node half', () => {
     expect(routes).toHaveLength(0)
   })
 
+  it('mounts a dedicated RPC channel for a separate plugin and withdraws it with that plugin', async () => {
+    const ctx = new Context()
+    const routes: WebRoute[] = []
+    provideBrowserCredentials(ctx)
+    // A sibling plugin provides the server, as the Host's web-server plugin does.
+    const server = ctx.plugin({
+      apply: (child: Context) => { child.provide('webServer', fakeHttpServer(routes, []) as WebServer) },
+    })
+    await server.await()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+
+    const consumer = ctx.plugin({
+      inject: ['connection', 'webServer'],
+      apply: (child: Context) => {
+        child.connection.rpc.handle('/channels', async () => ({ ok: true, value: null }))
+      },
+    })
+    await consumer.await()
+    expect(routes.map(candidate => candidate.path)).toEqual([API_PATH, '/connect', '/channels'])
+    await consumer.dispose()
+    expect(routes.map(candidate => candidate.path)).toEqual([API_PATH, '/connect'])
+    await fiber.dispose()
+    await server.dispose()
+  })
+
   it('dispatches claimed /api endpoints and withdraws the claim', async () => {
     const ctx = new Context()
     const routes: WebRoute[] = []
