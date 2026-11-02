@@ -50,12 +50,13 @@ import {
   assertPortableBindingCount,
   buildEventWhere,
   buildSessionWhere,
-  makeSnippet,
+  makeDocumentSnippet,
   normalizeEventRequest,
   normalizeSessionRequest,
   quoteFtsData,
   requestFingerprint,
   sanitizeFtsText,
+  segmentForMatch,
   SQLITE_MAX_PAGE_LIMIT,
 } from './query.ts'
 
@@ -186,6 +187,7 @@ interface SearchRow extends SessionHeaderRow {
   time: number
   surface: string
   marked_text: string
+  raw_text: string
   match_count: number
   document_length: number
 }
@@ -596,19 +598,20 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
       generation,
     )
     const insert = db.prepare(`
-      INSERT INTO persisted_docs (text, session_id, seq, type, time, surface, codepoint_length)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO persisted_docs (text, raw, session_id, seq, type, time, surface, codepoint_length)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `)
     for (const document of entry.documents) {
-      const text = sanitizeFtsText(document.text)
+      const raw = sanitizeFtsText(document.text)
       insert.run(
-        text,
+        segmentForMatch(raw),
+        raw,
         document.sessionId,
         document.seq,
         document.type,
         document.time,
         document.surface,
-        Array.from(text).length,
+        Array.from(raw).length,
       )
     }
   }
@@ -627,19 +630,20 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
       generation,
     )
     const insert = db.prepare(`
-      INSERT INTO temp.live_docs (text, session_id, seq, type, time, surface, codepoint_length)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO temp.live_docs (text, raw, session_id, seq, type, time, surface, codepoint_length)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `)
     for (const document of entry.documents) {
-      const text = sanitizeFtsText(document.text)
+      const raw = sanitizeFtsText(document.text)
       insert.run(
-        text,
+        segmentForMatch(raw),
+        raw,
         document.sessionId,
         document.seq,
         document.type,
         document.time,
         document.surface,
-        Array.from(text).length,
+        Array.from(raw).length,
       )
     }
   }
@@ -757,7 +761,7 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
       type: row.type as SessionEventSearchHit['type'],
       time: row.time,
       surface: row.surface as SessionEventSearchHit['surface'],
-      snippet: makeSnippet(row.marked_text, this.config.snippetChars),
+      snippet: makeDocumentSnippet(row.marked_text, row.raw_text, this.config.snippetChars),
     }
   }
 
@@ -813,6 +817,7 @@ function selectedDocumentsSql(): { sql: string } {
         CAST(pd.time AS INTEGER) AS time,
         pd.surface AS surface,
         highlight(persisted_docs, 0, ?, ?) AS marked_text,
+        pd.raw AS raw_text,
         CAST(pd.codepoint_length AS INTEGER) AS document_length
       FROM persisted_docs AS pd
       JOIN persisted_sessions AS ps ON ps.id = pd.session_id
@@ -836,6 +841,7 @@ function selectedDocumentsSql(): { sql: string } {
         CAST(ld.time AS INTEGER) AS time,
         ld.surface AS surface,
         highlight(live_docs, 0, ?, ?) AS marked_text,
+        ld.raw AS raw_text,
         CAST(ld.codepoint_length AS INTEGER) AS document_length
       FROM temp.live_docs AS ld
       JOIN temp.live_sessions AS ls ON ls.id = ld.session_id
@@ -852,7 +858,7 @@ function selectedDocumentsSql(): { sql: string } {
 }
 
 function selectedDocumentsParams(query: string, persistenceVisible: boolean): Array<string | number> {
-  const expression = quoteFtsData(query)
+  const expression = quoteFtsData(segmentForMatch(query))
   const visible = persistenceVisible ? 1 : 0
   return [
     FTS_HIGHLIGHT_START,

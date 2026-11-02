@@ -19,6 +19,12 @@ import type {
 export const FTS_HIGHLIGHT_START = '\uFDD0'
 /** Collision-free marker inserted after an FTS5 match by `highlight()`. */
 export const FTS_HIGHLIGHT_END = '\uFDD1'
+/** One CJK character: the glyphs `unicode61` keeps inside a single token run. */
+const CJK_CHARACTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+/** Unicode whitespace, the boundary `unicode61` already tokenizes on. */
+const WHITESPACE = /\s/u
+/** A letter or digit: the characters `unicode61` keeps inside a token. */
+const MATCH_WORD = /[\p{L}\p{N}]/u
 
 /** Largest page size whose internal lookahead remains an exact SQLite integer binding. */
 export const SQLITE_MAX_PAGE_LIMIT = Number.MAX_SAFE_INTEGER - 1
@@ -267,11 +273,153 @@ export function requestFingerprint(request: NormalizedSessionRequest | Normalize
  * @returns bounded plain-text snippet.
  */
 export function makeSnippet(markedText: string, maxChars: number): string {
-  const { text: clean, matchStart } = normalizeMarkedText(markedText)
+  // The first marker's own offset is its offset in the unmarked document too:
+  // markers are inserted by `highlight()` and are never nested or balanced.
+  const markerAt = markedText.indexOf(FTS_HIGHLIGHT_START)
+  return cutSnippet(normalizeWithAnchor(markedText, Math.max(markerAt, 0), true), maxChars)
+}
+
+/**
+ * Build a snippet for a document whose indexed text was CJK-segmented.
+ *
+ * Documents without CJK keep the marker-positioned path unchanged, because
+ * segmentation is the identity there. A CJK document maps its first match back
+ * onto the raw text so the excerpt quotes the original phrasing instead of the
+ * per-character token stream that `highlight()` marked.
+ * @param markedText - `highlight()` output over the segmented document.
+ * @param rawText - the same document before segmentation.
+ * @param maxChars - maximum result length in Unicode code points.
+ * @returns bounded plain-text snippet.
+ */
+export function makeDocumentSnippet(
+  markedText: string,
+  rawText: string,
+  maxChars: number,
+): string {
+  if (!CJK_CHARACTER.test(rawText)) return makeSnippet(markedText, maxChars)
+  const markerAt = markedText.indexOf(FTS_HIGHLIGHT_START)
+  const rawAnchor = markerAt === -1 ? 0 : rawOffsetForSegment(markerAt, rawText)
+  return cutSnippet(normalizeWithAnchor(rawText, rawAnchor, false), maxChars)
+}
+
+/**
+ * Insert token boundaries around every CJK character.
+ *
+ * SQLite's `unicode61` tokenizer treats a whole run of Han, Kana, or Hangul as
+ * one token, so a caller searching `内容` cannot match `基于内容进行搜索` and
+ * would have to quote the entire run. Separating each CJK character with a
+ * space makes every character its own one-token term, which turns the same
+ * literal-phrase MATCH into substring search for those scripts. Text without
+ * CJK characters is returned verbatim so Latin queries keep word semantics.
+ * @param text - document text or caller query.
+ * @returns text whose CJK characters are individually matchable tokens.
+ */
+export function segmentForMatch(text: string): string {
+  if (!CJK_CHARACTER.test(text)) return text
+  let segmented = ''
+  for (const unit of segmentUnits(text)) segmented += unit.piece
+  return segmented
+}
+
+/**
+ * Map one match offset in segmented text back to the raw document.
+ * @param segmentedIndex - code-unit offset of a marker in the segmented text.
+ * @param rawText - the document text that produced that segmented text.
+ * @returns the raw code-unit offset of the character the match starts on.
+ */
+export function rawOffsetForSegment(segmentedIndex: number, rawText: string): number {
+  if (segmentedIndex <= 0) return 0
+  let offset = 0
+  for (const unit of segmentUnits(rawText)) {
+    if (offset >= segmentedIndex && unit.rawOffset >= 0) return unit.rawOffset
+    offset += unit.piece.length
+  }
+  return rawText.length
+}
+
+interface SegmentUnit {
+  /** One emitted piece: a source character, an inserted boundary, or a source character after a rewrite. */
+  piece: string
+  /** Raw code-unit offset of a source character, or -1 for an inserted boundary. */
+  rawOffset: number
+}
+
+/**
+ * Emit segmented text one code unit run at a time, remembering where each
+ * source character landed. `segmentForMatch` and `rawOffsetForSegment` share
+ * this single emission rule, so the two views cannot disagree.
+ * @param text - document text or caller query.
+ * @returns that text's segmentation units in order.
+ */
+function* segmentUnits(text: string): Generator<SegmentUnit> {
+  let offset = 0
+  let previousWasWord = false
+  let previousWasCjk = false
+  for (const character of text) {
+    const word = MATCH_WORD.test(character)
+    const cjk = CJK_CHARACTER.test(character)
+    // A boundary belongs exactly between two adjacent word characters when at
+    // least one of them is CJK. Latin words, whitespace, and the punctuation
+    // unicode61 already splits on are left untouched, while every CJK character
+    // becomes its own token.
+    if (word && previousWasWord && (cjk || previousWasCjk)) {
+      yield { piece: ' ', rawOffset: -1 }
+    }
+    yield { piece: character, rawOffset: offset }
+    previousWasWord = word
+    previousWasCjk = cjk
+    offset += character.length
+  }
+}
+
+interface NormalizedText {
+  /** Whitespace-collapsed text with highlight markers removed. */
+  text: string
+  /** Code-point index in `text` that the caller's anchor mapped to. */
+  anchor: number
+}
+
+/**
+ * Collapse whitespace, optionally strip highlight markers, and resolve where a
+ * source-code-unit anchor lands in the normalized text.
+ * @param text - source text, possibly carrying highlight markers.
+ * @param anchor - source code-unit offset to track.
+ * @param stripMarkers - drop FTS5 highlight markers while normalizing.
+ * @returns normalized text and its anchor in code points.
+ */
+function normalizeWithAnchor(text: string, anchor: number, stripMarkers: boolean): NormalizedText {
+  const characters: string[] = []
+  let resolved: number | undefined
+  let source = 0
+  for (const character of text) {
+    if (resolved === undefined && source >= anchor) resolved = characters.length
+    source += character.length
+    if (stripMarkers && (character === FTS_HIGHLIGHT_START || character === FTS_HIGHLIGHT_END)) continue
+    if (WHITESPACE.test(character)) {
+      if (characters.length > 0 && characters.at(-1) !== ' ') characters.push(' ')
+    } else {
+      characters.push(character)
+    }
+  }
+  if (characters.at(-1) === ' ') characters.pop()
+  return {
+    text: characters.join(''),
+    anchor: Math.min(resolved ?? characters.length, characters.length),
+  }
+}
+
+/**
+ * Cut a bounded excerpt around an anchor.
+ * @param normalized - whitespace-collapsed text and the match position in it.
+ * @param maxChars - maximum result length in Unicode code points.
+ * @returns excerpt, with ellipses marking truncated sides.
+ */
+function cutSnippet(normalized: NormalizedText, maxChars: number): string {
+  const clean = normalized.text
   const characters = Array.from(clean)
   if (characters.length <= maxChars) return clean
   if (maxChars === 1) return '…'
-  const matchedIndex = Math.min(matchStart, characters.length - 1)
+  const matchedIndex = Math.min(normalized.anchor, characters.length - 1)
   let start = Math.max(0, matchedIndex - Math.floor(maxChars / 3))
   const prefix = start > 0 ? '…' : ''
   let suffix = '…'
@@ -291,28 +439,6 @@ export function makeSnippet(markedText: string, maxChars: number): string {
   }
   end = Math.min(characters.length, start + contentLength)
   return `${prefix}${characters.slice(start, end).join('')}${suffix}`
-}
-
-function normalizeMarkedText(markedText: string): { text: string; matchStart: number } {
-  const characters: string[] = []
-  let matchStart: number | undefined
-  for (const character of markedText) {
-    if (character === FTS_HIGHLIGHT_START) {
-      matchStart ??= characters.length
-      continue
-    }
-    if (character === FTS_HIGHLIGHT_END) continue
-    if (/\s/u.test(character)) {
-      if (characters.length > 0 && characters.at(-1) !== ' ') characters.push(' ')
-    } else {
-      characters.push(character)
-    }
-  }
-  if (characters.at(-1) === ' ') characters.pop()
-  return {
-    text: characters.join(''),
-    matchStart: matchStart ?? 0,
-  }
 }
 
 function normalizeQuery(value: string): string {

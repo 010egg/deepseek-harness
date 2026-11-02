@@ -1878,3 +1878,44 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     await persistenceB.dispose()
   })
 })
+
+describe('SQLite session search over CJK content', () => {
+  it('matches a CJK substring that a whole-run token would have hidden', async () => {
+    const ctx = await liveContext({ path: ':memory:', snippetChars: 24 })
+    const session = ctx.sessions.create(SessionId('cjk-live'), {
+      seed: messageEvents('我们把会话搜索改成基于内容的全文检索', 10),
+    })
+
+    // \u5185\u5bb9 (\u201c\u5185\u5bb9\u201d) is a fragment of one long unicode61 token, so it only
+    // reaches the document through the per-character index.
+    const page = await ctx.sessionQuery.searchSessions({ query: '内容' })
+    expect(page.items.map(item => item.header.id)).toEqual([session.id])
+    expect(page.items[0]!.bestMatch.snippet).not.toContain(' ')
+    expect(page.items[0]!.bestMatch.snippet).toContain('内容')
+
+    await expect(ctx.sessionQuery.searchEvents({ sessionId: session.id, query: '全文检索' }))
+      .resolves.toMatchObject({ items: [{ seq: 0 }] })
+    // A query that ends mid-run and one that spans a former token boundary both work.
+    await expect(ctx.sessionQuery.searchSessions({ query: '的全文' }))
+      .resolves.toMatchObject({ items: [{ header: { id: session.id } }] })
+  })
+
+  it('keeps Latin word semantics beside CJK text and snippets the raw wording', async () => {
+    const ctx = await liveContext({ path: ':memory:', snippetChars: 30 })
+    const mixed = ctx.sessions.create(SessionId('cjk-mixed'), {
+      seed: messageEvents('关于 session search 的实现：搜索要基于内容', 10),
+    })
+
+    await expect(ctx.sessionQuery.searchSessions({ query: 'search' }))
+      .resolves.toMatchObject({ items: [{ header: { id: mixed.id } }] })
+    // Word semantics survive: a Latin fragment inside a longer word still misses.
+    await expect(ctx.sessionQuery.searchSessions({ query: 'sear' })).resolves.toEqual({ items: [] })
+    // A query mixing both scripts matches the ADJACENT phrase in the document.
+    await expect(ctx.sessionQuery.searchSessions({ query: '搜索要基于' }))
+      .resolves.toMatchObject({ items: [{ header: { id: mixed.id } }] })
+
+    const page = await ctx.sessionQuery.searchSessions({ query: '基于内容' })
+    expect(page.items[0]!.bestMatch.snippet).toContain('基于内容')
+    expect(Array.from(page.items[0]!.bestMatch.snippet).length).toBeLessThanOrEqual(30)
+  })
+})

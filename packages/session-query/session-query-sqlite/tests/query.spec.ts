@@ -6,10 +6,13 @@ import {
   buildSessionWhere,
   FTS_HIGHLIGHT_END,
   FTS_HIGHLIGHT_START,
+  makeDocumentSnippet,
   makeSnippet,
   normalizeEventRequest,
   normalizeSessionRequest,
   quoteFtsData,
+  rawOffsetForSegment,
+  segmentForMatch,
   requestFingerprint,
   SQLITE_FTS5_OUTER_PREDICATE_LIMIT,
   SQLITE_MAX_PAGE_LIMIT,
@@ -258,5 +261,48 @@ describe('SQLite query identity and presentation', () => {
     expect(makeSnippet(`abcde${FTS_HIGHLIGHT_START}f${FTS_HIGHLIGHT_END}`, 5)).toBe('…cdef')
     expect(makeSnippet(`  x—${FTS_HIGHLIGHT_START}café${FTS_HIGHLIGHT_END}\n y  `, 20))
       .toBe('x—café y')
+  })
+})
+
+describe('CJK match segmentation', () => {
+  it('gives every CJK character its own token without touching other scripts', () => {
+    expect(segmentForMatch('基于内容进行搜索')).toBe('基 于 内 容 进 行 搜 索')
+    expect(segmentForMatch('plain latin text')).toBe('plain latin text')
+    expect(segmentForMatch('搜索 session')).toBe('搜 索 session')
+    expect(segmentForMatch('session搜索')).toBe('session 搜 索')
+    expect(segmentForMatch('搜索,内容')).toBe('搜 索,内 容')
+    expect(segmentForMatch('')).toBe('')
+  })
+
+  it('maps segmented match offsets back onto the raw document', () => {
+    const raw = '关于 session 搜索的实现'
+    const segmented = segmentForMatch(raw)
+    for (const probe of ['关', 's', '搜', '实']) {
+      expect(rawOffsetForSegment(segmented.indexOf(probe), raw)).toBe(raw.indexOf(probe))
+    }
+    expect(rawOffsetForSegment(0, raw)).toBe(0)
+    // Surrogate pairs keep their two code units, so emoji offsets stay exact.
+    const emoji = '😀搜索'
+    expect(rawOffsetForSegment(segmentForMatch(emoji).indexOf('搜'), emoji)).toBe(2)
+    // A boundary the caller points at resolves to the following glyph.
+    expect(rawOffsetForSegment(segmented.indexOf(' '), raw)).toBe(raw.indexOf('于'))
+  })
+
+  it('quotes raw CJK wording back in a bounded snippet', () => {
+    const raw = '这是一段很长的说明文字，其中包含关键词内容搜索，后面还有很多别的字。'
+    const segmented = segmentForMatch(raw)
+    const start = segmented.indexOf('内')
+    const marked = segmented.slice(0, start)
+      + FTS_HIGHLIGHT_START
+      + segmented.slice(start, start + 3)
+      + FTS_HIGHLIGHT_END
+      + segmented.slice(start + 3)
+    const snippet = makeDocumentSnippet(marked, raw, 20)
+    expect(snippet).toContain('内容')
+    expect(snippet).not.toContain(' ')
+    expect(snippet.startsWith('…')).toBe(true)
+    expect(Array.from(snippet).length).toBeLessThanOrEqual(20)
+    // Documents without CJK keep the marker-positioned path unchanged.
+    expect(makeDocumentSnippet(`ab${FTS_HIGHLIGHT_START}c${FTS_HIGHLIGHT_END}`, 'abc', 20)).toBe('abc')
   })
 })

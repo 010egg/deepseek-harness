@@ -70,6 +70,8 @@ With `openAt: first-search`, the service activates without importing `node:sqlit
 
 Typed `SessionQueryError` failures carry stable codes: `SESSION_QUERY_SEARCH_DISABLED` when search is configured off; `SESSION_QUERY_INDEX_FAILED` when the index cannot open or reconcile; `SESSION_QUERY_SESSION_NOT_FOUND` when a search target is absent; `SESSION_QUERY_STALE_CURSOR` when the corpus changed between pages — retry the complete search call; and `SESSION_QUERY_INVALID_CURSOR` for a cursor that does not belong to this request. Cancellation is honored between synchronous SQLite calls; a statement already executing on the JavaScript thread cannot be interrupted.
 
+Relevance is source-comparable across persistent and TEMP tables: actual FTS5 highlighted-match span count descending, then stored document code-point length ascending. Event time, session id where applicable, and seq break remaining ties. Cross-session results expose the selected event as `bestMatch`; both scopes return whitespace-normalized plain text bounded in Unicode code points, positioned from FTS5 highlight offsets and, for documents holding CJK text, from the matched position mapped back onto the unsegmented document. Cursors are opaque branded values, bind to the normalized request and service instance, and fail when the relevant generation changes. A within-session cursor survives unrelated-session changes; a cross-session cursor does not.
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -98,6 +100,12 @@ The design history lives in the [SQLite FTS5 session search note](../../../.agen
 | [`src/index.ts`](src/index.ts) | Service: config, openAt lifecycle, serialized reconciliation, query execution, cursors |
 | [`src/query.ts`](src/query.ts) | Request normalization, parameterized predicates, snippets, predicate and binding budgets |
 | [`src/schema.ts`](src/schema.ts) | Database schema, application-id ownership, in-place reset, owner-only file creation |
+
+### Tokenizer, CJK segmentation, and limits
+
+The index uses FTS5 `unicode61`. Its trade-off is token/phrase recall rather than arbitrary English substring recall: `AI` does not match the token `BRAID`. Use `ctx.sessionQuery.filterEvents()` with a `text` clause when a literal whitespace-flexible substring scan is required.
+
+`unicode61` also keeps an entire run of Han, Kana, or Hangul inside one token, which would force a CJK caller to quote a whole run to match anything. Each document therefore stores a second, CJK-segmented view: a boundary is inserted between adjacent word characters when at least one of them is CJK, so every CJK character becomes its own token, and the caller's literal phrase is segmented the same way before it reaches MATCH. `内容` matches `基于内容的全文检索` even though the source contains no space, while Latin runs keep word semantics. The unsegmented document stays in the row, so a snippet quotes the original wording rather than the token stream. NUL is rejected in queries; reserved highlight markers and NUL in documents are normalized before indexing so presentation markers cannot collide with source text.
 
 ### Index lifecycle
 
@@ -142,7 +150,7 @@ These limits define when this package is a poor fit or needs special operational
 
 - **No caller authorization** — this is a trusted context-wide service; a model tool or UI must enforce its own access policy.
 - **Synchronous query execution** — `DatabaseSync` blocks the JavaScript thread during MATCH execution and cannot interrupt a statement already running.
-- **Token recall, not arbitrary substrings** — the `unicode61` tokenizer does not match substrings inside a larger token; use `filterEvents()` for literal scans.
+- **Token recall for Latin text** — `unicode61` does not match substrings inside a larger Latin word (`sear` misses `search`); CJK text is segmented per character, so its substrings do match. Use `filterEvents()` for literal scans.
 - **Single-owner derived index** — one service in one process must own each index path; external writers and multi-process sharing are unsupported.
 
 <a id="dev-note"></a>
