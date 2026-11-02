@@ -1,0 +1,8 @@
+node_modules/
+lib/
+.artifacts/
+.env
+coverage/
+
+# Pins the published @deepseek-ai/dsh-* packages; node_modules links resolve to this checkout instead.
+pnpm-lock.yaml
