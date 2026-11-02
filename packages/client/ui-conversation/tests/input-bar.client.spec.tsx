@@ -14,7 +14,7 @@ import './control-row-dom.ts'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { createPortal } from 'react-dom'
 import { $getRoot, $isTextNode } from 'lexical'
 import {
@@ -650,10 +650,29 @@ describe('image draft rail', () => {
       directories !== undefined && directories.size > 0 ? '只有桌面端支持添加文件夹，浏览器里请添加单个文件' : null)
     const result = bench({ addFiles })
     const folder = new File([], 'project')
-    const note = new File([Uint8Array.of(1)], 'notes.md', { type: 'text/markdown' })
+    // A Markdown file would become draft text rather than an attachment, so this batch uses a plain-text file.
+    const note = new File([Uint8Array.of(1)], 'notes.txt', { type: 'text/plain' })
     act(() => { attachmentOwner(result.slotCalls).onAddFiles([folder, note], new Set([folder])) })
     expect(addFiles).toHaveBeenCalledWith([folder, note], new Set([folder]))
     expect(result.view.getByRole('alert').textContent).toContain('只有桌面端支持添加文件夹')
+  })
+
+  it('imports dropped Markdown files as editable draft text headed by their names, and attaches the other files', async () => {
+    const addFiles = vi.fn(() => null)
+    const { slotCalls, shell } = bench({ addFiles, draft: '' })
+    const markdown = new File(['## Plan\n\n- step one'], 'plan.md', { type: 'text/markdown' })
+    const image = new File([Uint8Array.of(1)], 'pixel.png', { type: 'image/png' })
+    act(() => { attachmentOwner(slotCalls).onAddFiles([markdown, image]) })
+    expect(addFiles).toHaveBeenCalledWith([image], undefined)
+    await waitFor(() => { expect(shell.snapshot.draft).toContain('# plan.md\n\n## Plan\n\n- step one') })
+  })
+
+  it('refuses a Markdown import that would push the draft past 1MB and leaves the draft as it was', () => {
+    const { slotCalls, view, shell } = bench({ draft: '保留草稿' })
+    const huge = new File(['x'.repeat(1024 * 1024)], 'huge.markdown')
+    act(() => { attachmentOwner(slotCalls).onAddFiles([huge]) })
+    expect(view.getByRole('alert').textContent).toContain('导入 Markdown 后的草稿总大小不能超过 1MB')
+    expect(shell.snapshot.draft).toBe('保留草稿')
   })
 
   it('announces server attachment rejections as product copy, other codes as developer text', () => {

@@ -37,6 +37,7 @@ import {
 import { resolveSubmitMode } from '../input/submission-policy.ts'
 import { attachmentErrorText, imageSizeText } from '../image-labels.ts'
 import { isImageMediaType } from '../service.ts'
+import { isMarkdownFile, MARKDOWN_DRAFT_MAX_BYTES, readMarkdownFiles } from '../input/markdown.ts'
 import { ContextMeter } from './ContextMeter.tsx'
 import { observeControlRow } from './control-row-layout.ts'
 import css from './InputBar.module.css'
@@ -158,7 +159,17 @@ export const InputBar = memo(function InputBar({
   // the composer asking for the only thing it prevents. The other reasons to
   // be disabled do lock it — there is no session to choose a model for.
   const modelSeatLocked = removed || inert || !live
-  const machineBusy = input?.phase === 'adjudicating' || input?.phase === 'submitting' || input?.phase === 'sending'
+  // A Markdown import reads files before its text enters the draft; the bar is busy meanwhile, and a lock cancels it.
+  const [markdownRead, setMarkdownRead] = useState<AbortController | null>(null)
+  useEffect(() => {
+    if (locked && markdownRead !== null) {
+      markdownRead.abort()
+      setMarkdownRead(null)
+    }
+  }, [locked, markdownRead])
+  useEffect(() => () => { markdownRead?.abort() }, [markdownRead])
+  const machineBusy = markdownRead !== null
+    || input?.phase === 'adjudicating' || input?.phase === 'submitting' || input?.phase === 'sending'
   // The message waits for the Host to accept it; Send shows progress instead of the arrow.
   const sending = input?.phase === 'sending'
   // The no-workspace surface remains the resident DOM node but acts as the
@@ -243,7 +254,7 @@ export const InputBar = memo(function InputBar({
   // client-side size or count limit and upload as soon as they are picked.
   // The host enforces the same image limits at submit for callers that bypass
   // this composer.
-  const intakeFiles = useCallback((files: readonly File[], directories?: ReadonlySet<File>): void => {
+  const intakeAttachments = useCallback((files: readonly File[], directories?: ReadonlySet<File>): void => {
     if (uploadDenied || locked || machineBusy || (subagent !== null && !continuable)
       || addFiles === undefined || files.length === 0) return
     const rejected = ((): string | null => {
@@ -272,6 +283,34 @@ export const InputBar = memo(function InputBar({
     })()
     if (rejected !== null) showToast(rejected)
   }, [uploadDenied, locked, machineBusy, subagent, continuable, addFiles, attachments, imageLimits, showToast, t])
+
+  // Markdown files (by extension) become editable draft text at the caret, headed by their names; every other file
+  // takes the attachment path above. The imported draft stays within MARKDOWN_DRAFT_MAX_BYTES.
+  const intakeFiles = useCallback((files: readonly File[], directories?: ReadonlySet<File>): void => {
+    const markdown = files.filter(file => !directories?.has(file) && isMarkdownFile(file))
+    const others = files.filter(file => !markdown.includes(file))
+    if (others.length > 0) intakeAttachments(others, directories)
+    if (markdown.length === 0 || locked || machineBusy || keyboard === undefined) return
+    const draftBytes = new Blob([keyboard.snapshot.draft]).size
+    if (draftBytes + markdown.reduce((sum, file) => sum + file.size, 0) > MARKDOWN_DRAFT_MAX_BYTES) {
+      showToast(t('file.markdownTooLarge'))
+      return
+    }
+    const controller = new AbortController()
+    setMarkdownRead(controller)
+    void readMarkdownFiles(markdown, controller.signal).then((text) => {
+      if (controller.signal.aborted) return
+      if (new Blob([keyboard.snapshot.draft, text]).size > MARKDOWN_DRAFT_MAX_BYTES) {
+        showToast(t('file.markdownTooLarge'))
+        return
+      }
+      keyboard.paste(text)
+    }).catch(() => {
+      if (!controller.signal.aborted) showToast(t('file.markdownReadFailed'))
+    }).finally(() => {
+      setMarkdownRead(current => current === controller ? null : current)
+    })
+  }, [intakeAttachments, locked, machineBusy, keyboard, showToast, t])
 
   const canAcceptDrop = !uploadDenied && (subagent === null || continuable) && !locked && !machineBusy && addFiles !== undefined
 
