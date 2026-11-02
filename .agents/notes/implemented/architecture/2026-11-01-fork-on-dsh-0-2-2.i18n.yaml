@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-11-01-fork-on-dsh-0-2-2.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-11-01-fork-on-dsh-0-2-2.md
+/agent-note-this-fork-runs-on-dsh-0-2-2-with-its-0-1-data-and-plugins:
+  en: 16c95b81dbe627b7
+  zh: 95fc3c6da484f46c
+/agent-note-this-fork-runs-on-dsh-0-2-2-with-its-0-1-data-and-plugins/problem:
+  en: d50d63e83c658cda
+  zh: 933c78834631e372
+/agent-note-this-fork-runs-on-dsh-0-2-2-with-its-0-1-data-and-plugins/decision:
+  en: db53ddbefd13f486
+  zh: 908b0512f0872f46
+/agent-note-this-fork-runs-on-dsh-0-2-2-with-its-0-1-data-and-plugins/alternatives-considered:
+  en: 65d667f36bdfedfe
+  zh: 85a09d4cf846403c
+/agent-note-this-fork-runs-on-dsh-0-2-2-with-its-0-1-data-and-plugins/consequences:
+  en: 99ecca1485e84a25
+  zh: 835d9b40f731621f
+/agent-note-this-fork-runs-on-dsh-0-2-2-with-its-0-1-data-and-plugins/testing:
+  en: 93b5a4bd081dbc53
+  zh: a369f3b3d410e356
