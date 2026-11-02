@@ -200,6 +200,16 @@ describe('released Session format v0 to v1', () => {
     expect(restoreV1(v1, [prefix, event]).events).toEqual([prefix, event])
   })
 
+  it('restamps an unreleased version-2 subagent descriptor as version 3 and refuses other versions', () => {
+    const stage = createMigrationStage('child')
+    const data = { mode: 'continuable', version: 2, provider: 'in-process', label: 'child', agentProvider: 'p', agentModel: 'm', toolFilter: { deny: ['write'] } }
+    const source = { type: 'subagent/descriptor', seq: 0, time: 1, data }
+
+    expect(stage.transform(source)).toEqual([{ ...source, data: { ...data, version: 3 } }])
+    expect(data.version).toBe(2)
+    expect(() => createMigrationStage('older').transform({ ...source, data: { ...data, version: 1 } })).toThrow(/unsupported descriptor version 1/)
+  })
+
   it('does not synthesize over an explicitly invalid retry id', () => {
     const header = { type: 'session', version: 0, id: 'retry', createdAt: 1, delegationDepth: 0 }
     const rows = [

@@ -58,6 +58,11 @@ describe('durable V3 admission failures', () => {
     expect(() =>{  assertEvent(extension, 2) }).toThrow(/unclassified/)
   })
 
+  it('admits the superagent bundle source kind in historical V2 messages', () => {
+    const relay = event('user/message', { ...user, source: { kind: 'dsh-superagent', form: 'relay' } }, { surfaceOp: 'append' })
+    expect(() =>{  assertEvent(relay, 2) }).not.toThrow()
+  })
+
   it.each([0, -1, 1.5])('rejects invalid system step coordinates %s', (step) => {
     expect(() => releasedV3SessionFormatCodec.encodeEvent(event('system/message', { ...system, step }, { surfaceOp: 'append' }))).toThrow()
   })

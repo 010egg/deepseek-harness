@@ -95,11 +95,26 @@ function normalizeReleasedV0Event(
   const steering = normalizeLegacySteering(header, sessionId)
   const retry = normalizeLegacyRetry(steering, sessionId, state.retryIds)
   const compaction = normalizeLegacyCompaction(retry, sessionId, state)
-  const message = normalizeLegacyMessage(compaction, sessionId, state.messageIds)
+  const descriptor = normalizeUnreleasedSubagentDescriptor(compaction)
+  const message = normalizeLegacyMessage(descriptor, sessionId, state.messageIds)
   if (message.type !== 'assistant/chunk') assertReleasedEventPayload(message, 0)
   const messageId = eventMessageId(message)
   if (messageId !== undefined) state.messageIds.set(message.seq, messageId)
   return message
+}
+
+/**
+ * Restamp an unreleased version-2 subagent descriptor as version 3.
+ * Version 2 shipped only in pre-release builds; its members are a subset of version 3 (which added the optional
+ * `agentReasoningEffort`), so the payload is unchanged and version-3 validation still applies.
+ * @param event - historical event after compaction renaming.
+ * @returns the event, with a version-2 descriptor restamped as version 3.
+ */
+function normalizeUnreleasedSubagentDescriptor(event: SessionFormatEvent): SessionFormatEvent {
+  if (event.type !== 'subagent/descriptor') return event
+  const data = releasedV0Record(event.data, `${event.type} ${event.seq} data`)
+  if (data['version'] !== 2) return event
+  return { ...event, data: { ...data, version: 3 } }
 }
 
 function normalizeLegacyCompactionType(event: SessionFormatEvent): SessionFormatEvent {
