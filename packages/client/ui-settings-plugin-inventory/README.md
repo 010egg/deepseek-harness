@@ -11,6 +11,8 @@ English | [中文](README.zh.md)
 
 The **Plugin list** tab lets Web users inspect plugins without changing their configuration. It lists agent presets, open by default, then the collapsed global inventory; a search opens both. Cards show localized titles and descriptions when available, identify instances by stable entry id, and expose enablement, source details, runtime status, disabled conditions, and discovery failures; preset-provided global entries name their presets. Search covers both groups and points to matches in other presets. The tab handles loading, empty, no-match, failure, and retry states without exposing transport details, and still shows the global inventory without a preset roster.
 
+Inside the global group, failed entries come first; every other entry sits in one of eight category folders (Agent and models, Tools and automation, Execution and permissions, Sessions and data, Web services, Browser UI, System foundation, Other plugins). Folders start closed, show their entry count and a one-line description, and a search opens every folder with a match. [catalog.ts](src/client/catalog.ts) maps built-in module specifiers to a category; a built-in module it does not name falls back to its package-name family, and a module neither rule places lands in Other plugins.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)
