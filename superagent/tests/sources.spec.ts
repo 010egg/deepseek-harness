@@ -117,6 +117,12 @@ describe('feishu source', () => {
     expect(trigger).toMatchObject({ id: key('feishu', 'om_2'), source: 'feishu', threads: [{ source: 'feishu', id: 'oc_1:om_1' }], actor: { source: 'feishu', id: MEMBER }, human: true, at: '2025-09-09T00:00:00.000Z', url: 'https://applink/x', channel: { source: 'feishu', address: { chatId: 'oc_1', messageId: 'om_2' } }, meta: { chatId: 'oc_1', direct: false, mentioned: true, rootId: 'om_1', parentId: 'om_1', threadId: 'omt_1', messageId: 'om_2' } })
     expect(trigger.addressed).toBe('mention')
     expect(feishuTrigger({ message_id: 'om_5', chat_id: 'oc_2', chat_type: 'p2p', sender_id: MEMBER, sender_type: 'user', content: 'hi', create_time: '1' }, 'ou_bot', 'cli_bot')!.addressed).toBe('direct')
+    // A direct chat's main-stream message belongs to the chat itself, so the conversation continues across messages.
+    expect(feishuTrigger({ message_id: 'om_7', chat_id: 'oc_2', chat_type: 'p2p', sender_id: MEMBER, sender_type: 'user', content: 'hi', create_time: '1' }, 'ou_bot', 'cli_bot')!.threads)
+      .toEqual([{ source: 'feishu', id: 'oc_2' }])
+    // A group's main-stream message stays its own thread, and a topic root keeps its root key.
+    expect(feishuTrigger({ message_id: 'om_8', chat_id: 'oc_1', chat_type: 'group', sender_id: MEMBER, sender_type: 'user', content: 'hi', create_time: '1' }, 'ou_bot', 'cli_bot')!.threads)
+      .toEqual([{ source: 'feishu', id: 'oc_1:om_8' }])
     expect(feishuTrigger({ message_id: 'om_6', chat_id: 'oc_1', chat_type: 'group', sender_id: MEMBER, sender_type: 'user', content: 'hi', create_time: '1' }, 'ou_bot', 'cli_bot')).not.toHaveProperty('addressed')
     expect(feishuRef(trigger)).toEqual({ triggerId: trigger.id, chatId: 'oc_1', messageId: 'om_2', at: trigger.at })
     expect(feishuTrigger({ message_id: 'om_3', chat_id: 'oc_1', chat_type: 'p2p', sender_id: 'ou_bot', sender_type: 'bot', content: 'me', create_time: '1' }, 'ou_bot', 'cli_bot')).toBeUndefined()
@@ -156,7 +162,7 @@ describe('feishu source', () => {
       content: 'fix it', create_time: '1757376000000' }, 'ou_bot', 'cli_bot')!
     h.store.triggers.save(source)
     subscribed(h, source.threads[0]!)
-    h.store.threads.save({ ...h.store.threads.get('feishu:oc_dm:om_root')!, createdAt: '2025-09-01T00:00:00Z',
+    h.store.threads.save({ ...h.store.threads.get('feishu:oc_dm')!, createdAt: '2025-09-01T00:00:00Z',
       lastAt: new Date().toISOString() })
     const page = (message_id: string, sender: Record<string, string>, extra: Record<string, unknown> = {}) => ({ message_id,
       chat_id: 'oc_dm', msg_type: 'text', content: 'and the header', sender,
@@ -169,11 +175,12 @@ describe('feishu source', () => {
       return { thread_id: 'omt_dm', has_more: false, messages }
     })
     await pollFeishuThreads(h)
+    // A direct chat's Thread is the chat itself, so its messages carry no root message.
     const live = feishuTrigger({ message_id: 'om_reply', chat_id: 'oc_dm', chat_type: 'p2p', sender_id: MEMBER, sender_type: 'user',
       content: 'and the header',
-      create_time: String(Date.parse('2026-09-11 12:00')), root_id: 'om_root', thread_id: 'omt_dm' }, 'ou_bot', 'cli_bot')
+      create_time: String(Date.parse('2026-09-11 12:00')), thread_id: 'omt_dm' }, 'ou_bot', 'cli_bot')
     expect(h.receive.mock.calls.map(([trigger]) => trigger)).toEqual([live])
-    expect(live).toMatchObject({ addressed: 'direct', threads: [{ source: 'feishu', id: 'oc_dm:om_root' }] })
+    expect(live).toMatchObject({ addressed: 'direct', threads: [{ source: 'feishu', id: 'oc_dm' }] })
     h.store.close()
   })
   it('reads message times given as epoch milliseconds or as local times, and refuses others', () => {

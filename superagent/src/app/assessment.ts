@@ -26,6 +26,9 @@ export const AssessmentSchema = z.object({
   direction: AdmissionDirectionSchema.describe('Required for every decision.'),
   title: z.string().min(1).max(160),
   worktree_name: WorktreeNameSchema.optional(),
+  /** Absolute path of an existing directory the request names; the ticket then works there instead of a generated directory. */
+  worktree_path: z.string().trim().max(1024).regex(/^\//, 'An absolute path').optional()
+    .describe('Accept: the absolute path of an existing directory the request names, such as the person\'s own project folder, so the ticket works in it. Omit when no such directory applies.'),
   scope: z.string().max(1500),
   intent_evidence: z.string().trim().min(1).max(700).nullish().describe('For acceptance: the quotes that establish the three facts.'),
   acknowledgement: AcknowledgementSchema.nullish().describe('For acceptance: one sentence in the source language, posted as a reply to the trigger; omit only when a matched rule asks for silence.'),

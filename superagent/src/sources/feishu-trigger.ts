@@ -14,6 +14,11 @@ const EventSchema = z.object({ message_id: z.string(), chat_id: z.string(), chat
   root_id: z.string().optional(), parent_id: z.string().optional(), thread_id: z.string().optional(), message_app_link: z.url().optional() })
 export type FeishuEvent = z.infer<typeof EventSchema>
 export const feishuThreadId = (chatId: string, rootId: string | undefined, messageId: string): string => `${chatId}:${rootId ?? messageId}`
+/**
+ * Thread of a message sent in a direct chat's main stream, outside any topic: the chat itself. Keying it by the chat, not
+ * the message, keeps one conversation, so a Ticket opened from it keeps receiving the person's later messages.
+ */
+export const feishuChatThread = (chatId: string): string => chatId
 /** Deterministic trigger ID for a Feishu message; every read path for this message produces the same ID. */
 export const feishuTriggerId = (messageId: string): string => key('feishu', messageId)
 export const withMentionNames = (text: string, mentions: { key?: string | undefined; name?: string | undefined }[]): string =>
@@ -33,7 +38,10 @@ export function feishuTrigger(input: unknown, botId: string, botAppId: string): 
   if (event.sender_id === botId || event.sender_id === botAppId) return
   const direct = event.chat_type === 'p2p'
   const mentioned = event.mentions.some(mention => mention.id === botId || mention.id === botAppId)
-  const thread = feishuThreadId(event.chat_id, event.root_id, event.message_id)
+  // A direct chat is one conversation: every message in it belongs to the chat, so a Ticket opened there keeps receiving
+  // what the person writes next, whether they type in the main stream or inside a topic. A group keeps root-keyed threads.
+  const thread = direct ? feishuChatThread(event.chat_id)
+    : feishuThreadId(event.chat_id, event.root_id, event.message_id)
   return { id: feishuTriggerId(event.message_id), source: SOURCE, threads: [{ source: SOURCE, id: thread }],
     actor: { source: SOURCE, id: event.sender_id }, human: event.sender_type === 'user',
     ...(direct ? { addressed: 'direct' as const } : mentioned ? { addressed: 'mention' as const } : {}),
@@ -81,9 +89,9 @@ export function historyEvent(message: HistoricalMessage, chatId: string, direct:
  * Adapts a topic-page message into the live-event schema, falling back to `root` when Feishu omits `root_id` on replies;
  * an app's message carries its bot's `open_bot_id`, and a deleted message may have no content.
  */
-export function topicEvent(message: FeishuMessage, chatId: string, direct: boolean, root: string): unknown {
+export function topicEvent(message: FeishuMessage, chatId: string, direct: boolean, root: string | undefined): unknown {
   return { message_id: message.message_id, chat_id: chatId, chat_type: direct ? 'p2p' : 'group', create_time: message.create_time,
     sender_id: message.sender.open_bot_id ?? message.sender.id, sender_type: message.sender.sender_type === 'user' ? 'user' : 'bot',
     content: message.content ?? '', mentions: message.mentions ?? [], parent_id: message.parent_id, thread_id: message.thread_id,
-    root_id: message.root_id ?? (message.message_id === root ? undefined : root), message_app_link: message.message_app_link }
+    root_id: message.root_id ?? (root === undefined || message.message_id === root ? undefined : root), message_app_link: message.message_app_link }
 }

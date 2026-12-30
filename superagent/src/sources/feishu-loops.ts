@@ -239,7 +239,8 @@ async function pollThread(ctx: SourceContext, thread: Thread, signal?: AbortSign
   }
   const direct = ctx.state.get(KV.feishu.chats)?.[ref.chatId] === true
   const since = Date.parse(thread.createdAt)
-  const root = thread.ref.id.slice(thread.ref.id.indexOf(':') + 1)
+  // A root-keyed Thread names its root after the colon; a direct chat's Thread is the chat itself and has no root message.
+  const root = thread.ref.id.includes(':') ? thread.ref.id.slice(thread.ref.id.indexOf(':') + 1) : undefined
   let resource: string | null = `feishu/${ref.triggerId}/thread`
   while (resource) {
     if (signal?.aborted) return

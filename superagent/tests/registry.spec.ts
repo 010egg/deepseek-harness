@@ -159,4 +159,17 @@ describe('Source registry', () => {
     expect(await sources.send(reply, commands)).toBe('sent')
     expect(run.mock.calls[0]![1]).toEqual(expect.arrayContaining(['+messages-reply', '--message-id', 'om_dm']))
   })
+  it('replies inside the topic of a message that came from a topic', async () => {
+    const sources = new SourceRegistry(() => SettingsSchema.parse({}))
+    sources.register(feishuKind)
+    const trigger = feishuTrigger({ message_id: 'om_topic', chat_id: 'oc_dm', chat_type: 'p2p', sender_id: 'ou_alice', sender_type: 'user',
+      content: 'fix it', create_time: '1757376000000', root_id: 'om_root', thread_id: 'omt_1' }, 'ou_bot', 'cli_bot')!
+    const channel = trigger.channel!
+    expect(channel.address).toEqual({ chatId: 'oc_dm', messageId: 'om_topic', direct: 'true' })
+    const commands = new Commands(() => testDeployment(), {}, new AbortController().signal)
+    const run = vi.spyOn(commands, 'run').mockResolvedValue('{"ok":true,"data":{}}')
+    expect(await sources.send({ id: 'reply-2', channel, text: 'Done', kind: 'reply' }, commands)).toBe('sent')
+    const args = run.mock.calls[0]![1]
+    expect(args).toEqual(expect.arrayContaining(['+messages-reply', '--message-id', 'om_topic', '--reply-in-thread', '--idempotency-key', 'reply-2']))
+  })
 })
